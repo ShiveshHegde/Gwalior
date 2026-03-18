@@ -1,34 +1,48 @@
-.App-logo {
-    height: 40vmin;
-    pointer-events: none;
+/* VaultPeer Global Styles */
+
+.App {
+  min-height: 100vh;
+  background-color: #0D0D0F;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    .App-logo {
-        animation: App-logo-spin infinite 20s linear;
-    }
+/* Override Sonner Toast Styles */
+[data-sonner-toaster] {
+  --normal-bg: #161618;
+  --normal-border: rgba(255, 255, 255, 0.1);
+  --normal-text: #fff;
+  --success-bg: rgba(0, 255, 148, 0.1);
+  --success-border: rgba(0, 255, 148, 0.3);
+  --success-text: #00FF94;
+  --error-bg: rgba(255, 59, 48, 0.1);
+  --error-border: rgba(255, 59, 48, 0.3);
+  --error-text: #FF3B30;
 }
 
-.App-header {
-    background-color: #0f0f10;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    font-size: calc(10px + 2vmin);
-    color: white;
+/* Custom scrollbar for dark theme */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #27272A #0D0D0F;
 }
 
-.App-link {
-    color: #61dafb;
+/* Focus states */
+*:focus-visible {
+  outline: 2px solid #00FF94;
+  outline-offset: 2px;
 }
 
-@keyframes App-logo-spin {
-    from {
-        transform: rotate(0deg);
-    }
-    to {
-        transform: rotate(360deg);
-    }
+/* Selection color */
+::selection {
+  background-color: rgba(0, 255, 148, 0.3);
+  color: #fff;
+}
+
+/* Loading spinner animation */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin {
+  animation: spin 1s linear infinite;
 }
