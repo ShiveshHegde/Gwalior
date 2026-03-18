@@ -1,0 +1,154 @@
+{
+  "identity": {
+    "name": "VaultPeer",
+    "tone": "Trustworthy, Technical, Premium, Cyber-Physical",
+    "aesthetic": "Dark Vault / Neo-Fintech",
+    "core_principles": [
+      "Privacy is Luxury: Use deep shadows and neon accents to imply security.",
+      "Data is Physical: Treat files like physical objects in a vault (weight, friction, sound).",
+      "Trust through Transparency: Visible grids and clear data visualization."
+    ]
+  },
+  "typography": {
+    "primary_font": "Cabinet Grotesk",
+    "secondary_font": "DM Mono",
+    "usage": {
+      "headings": {
+        "font": "Cabinet Grotesk",
+        "weights": ["700", "800"],
+        "tracking": "-0.02em",
+        "transform": "normal or uppercase for labels"
+      },
+      "body": {
+        "font": "DM Mono",
+        "weights": ["400", "500"],
+        "tracking": "normal",
+        "line_height": "1.6"
+      },
+      "data_display": {
+        "font": "DM Mono",
+        "style": "tabular-nums"
+      }
+    }
+  },
+  "colors": {
+    "theme": "dark",
+    "palette": {
+      "background": {
+        "default": "#0D0D0F",
+        "paper": "#161618",
+        "subtle": "#1F1F22"
+      },
+      "primary": {
+        "main": "#00FF94",
+        "hover": "#33FFA9",
+        "foreground": "#00331D"
+      },
+      "secondary": {
+        "main": "#4F46E5",
+        "hover": "#6366F1",
+        "foreground": "#FFFFFF"
+      },
+      "destructive": {
+        "main": "#FF3B30",
+        "foreground": "#FFFFFF"
+      },
+      "muted": {
+        "main": "#27272A",
+        "foreground": "#A1A1AA"
+      },
+      "border": {
+        "default": "#27272A",
+        "active": "#00FF94"
+      }
+    },
+    "gradients": {
+      "vault_glow": "radial-gradient(circle at center, rgba(0, 255, 148, 0.15) 0%, rgba(13, 13, 15, 0) 70%)",
+      "cyber_scan": "linear-gradient(180deg, transparent 0%, rgba(0, 255, 148, 0.2) 50%, transparent 100%)"
+    }
+  },
+  "layout": {
+    "grid_system": {
+      "marketing": "grid-cols-1 md:grid-cols-12 gap-8 (Tetris Grid)",
+      "dashboard": "grid-cols-1 md:grid-cols-4 gap-4 (High Density)",
+      "file_manager": "grid-cols-2 md:grid-cols-6 gap-4"
+    },
+    "spacing": {
+      "container_padding": "p-6 md:p-12",
+      "section_gap": "gap-24",
+      "component_gap": "gap-4"
+    },
+    "surface_styles": {
+      "glass_panel": "bg-black/40 backdrop-blur-xl border border-white/10 shadow-2xl",
+      "solid_card": "bg-[#161618] border border-white/5 hover:border-[#00FF94]/50 transition-colors duration-300",
+      "technical_border": "border-r border-b border-white/10"
+    }
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-[#00FF94] text-black font-bold uppercase tracking-wider hover:shadow-[0_0_20px_rgba(0,255,148,0.4)] transition-all",
+      "secondary": "border border-white/20 text-white hover:bg-white/5",
+      "ghost": "text-zinc-400 hover:text-white hover:bg-white/5"
+    },
+    "inputs": {
+      "default": "bg-black/50 border-white/10 focus:border-[#00FF94] focus:ring-1 focus:ring-[#00FF94] font-mono text-sm placeholder:text-zinc-600"
+    },
+    "cards": {
+      "stat_card": "relative overflow-hidden bg-[#121214] border border-white/5 p-6",
+      "file_card": "group relative aspect-square bg-zinc-900/50 border border-white/5 hover:border-[#00FF94] transition-all cursor-pointer"
+    },
+    "navigation": {
+      "sidebar": "w-64 bg-[#0D0D0F] border-r border-white/5 h-screen sticky top-0 flex flex-col",
+      "topbar": "h-16 border-b border-white/5 bg-[#0D0D0F]/80 backdrop-blur-md sticky top-0 z-50"
+    }
+  },
+  "motion": {
+    "library": "framer-motion",
+    "animations": {
+      "page_transition": {
+        "initial": { "opacity": 0, "y": 20 },
+        "animate": { "opacity": 1, "y": 0 },
+        "exit": { "opacity": 0, "y": -20 },
+        "transition": { "duration": 0.3, "ease": "easeOut" }
+      },
+      "vault_unlock": {
+        "scale": [1, 0.95, 1.1],
+        "rotate": [0, -5, 0],
+        "transition": { "duration": 0.5 }
+      },
+      "list_item": {
+        "initial": { "opacity": 0, "x": -20 },
+        "animate": { "opacity": 1, "x": 0 }
+      }
+    }
+  },
+  "assets": {
+    "icons": {
+      "library": "lucide-react",
+      "style": "stroke-width={1.5} className='w-5 h-5'"
+    },
+    "images": {
+      "hero_background": "https://images.unsplash.com/photo-1680992045535-95919d4971a9?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1NzZ8MHwxfHNlYXJjaHw0fHxjeWJlcnB1bmslMjBzZXJ2ZXIlMjByb29tJTIwZGF0YSUyMHZhdWx0fGVufDB8fHx8MTc3MzgyNTM4OXww&ixlib=rb-4.1.0&q=85",
+      "provider_setup": "https://images.unsplash.com/photo-1771014817844-327a14245bd1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1NzZ8MHwxfHNlYXJjaHwxfHxnYW1lciUyMGNvbXB1dGVyJTIwc2V0dXAlMjBuZW9uJTIwZGFya3xlbnwwfHx8fDE3NzM4MjUzODl8MA&ixlib=rb-4.1.0&q=85",
+      "client_workflow": "https://images.unsplash.com/photo-1549617573-95569c1aac97?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1OTN8MHwxfHNlYXJjaHwxfHxmcmVlbGFuY2VyJTIwd29ya2luZyUyMGxhcHRvcCUyMG5pZ2h0JTIwY29mZmVlfGVufDB8fHx8MTc3MzgyNTM5MHww&ixlib=rb-4.1.0&q=85",
+      "grid_bg": "https://images.unsplash.com/photo-1680992046626-418f7e910589?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1NzZ8MHwxfHNlYXJjaHwyfHxjeWJlcnB1bmslMjBzZXJ2ZXIlMjByb29tJTIwZGF0YSUyMHZhdWx0fGVufDB8fHx8MTc3MzgyNTM4OXww&ixlib=rb-4.1.0&q=85"
+    }
+  },
+  "universal_guidelines": [
+    "FORCE DARK MODE: Ensure '.dark' class is applied to the root element. The app should not flash white.",
+    "NO GRADIENT TEXT: Keep text solid white or grey for maximum readability against dark backgrounds.",
+    "VISIBLE GRIDS: Use faint borders (white/5 or white/10) to define structure. Don't rely solely on whitespace.",
+    "MONOSPACE NUMBERS: All financial data, dates, and file sizes MUST use 'DM Mono' with 'tabular-nums'.",
+    "TOASTS: Use 'sonner' for all notifications.",
+    "TESTING: All interactive elements must have 'data-testid' attributes."
+  ],
+  "implementation_steps": [
+    "1. Setup 'Cabinet Grotesk' and 'DM Mono' fonts via Google Fonts or local assets.",
+    "2. Configure 'tailwind.config.js' with the new color palette and font families.",
+    "3. Force dark mode in 'index.css' and update CSS variables.",
+    "4. Create a reusable 'Layout' component that handles the sidebar/topbar structure.",
+    "5. Build the 'Dashboard' using the 'High Density' grid strategy.",
+    "6. Implement 'File Manager' with drag-and-drop zones and encryption status indicators.",
+    "7. Develop the 'Landing Page' with the 'Tetris' grid and parallax effects."
+  ]
+}
