@@ -131,6 +131,14 @@ export const providerAPI = {
     const response = await apiClient.get('/provider/earnings');
     return response.data;
   },
+  getStorage: async () => {
+    const response = await apiClient.get('/provider/storage');
+    return response.data;
+  },
+  browseStorage: async () => {
+    const response = await apiClient.get('/provider/storage/browse');
+    return response.data;
+  },
 };
 
 // Client APIs

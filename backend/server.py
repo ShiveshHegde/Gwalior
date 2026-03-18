@@ -32,6 +32,10 @@ JWT_EXPIRATION_HOURS = 24
 STRIPE_API_KEY = os.environ.get('STRIPE_API_KEY', 'sk_test_emergent')
 PLATFORM_COMMISSION = 0.15  # 15% platform fee
 
+# Storage Config - Provider's local storage directory
+STORAGE_DIR = Path("/app/storage")
+STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+
 # Create the main app
 app = FastAPI(title="VaultPeer API", description="Decentralized Encrypted Storage Marketplace")
 
@@ -388,7 +392,7 @@ async def upload_file(file_data: FileUpload, current_user: dict = Depends(get_cu
     if contract["client_id"] != current_user["id"]:
         raise HTTPException(status_code=403, detail="Not authorized")
     if contract["status"] != "active":
-        raise HTTPException(status_code=400, detail="Contract is not active")
+        raise HTTPException(status_code=400, detail="Contract is not active. Please complete payment first.")
     
     # Check storage limit
     size_gb = file_data.size_bytes / (1024 ** 3)
@@ -398,9 +402,40 @@ async def upload_file(file_data: FileUpload, current_user: dict = Depends(get_cu
     file_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
     
+    # Create provider storage directory structure
+    # /app/storage/{provider_id}/{contract_id}/
+    provider_dir = STORAGE_DIR / contract["provider_id"]
+    contract_dir = provider_dir / contract["id"]
+    contract_dir.mkdir(parents=True, exist_ok=True)
+    
+    # Save encrypted file to provider's storage
+    encrypted_file_path = contract_dir / f"{file_id}.enc"
+    encrypted_bytes = base64.b64decode(file_data.encrypted_content)
+    with open(encrypted_file_path, 'wb') as f:
+        f.write(encrypted_bytes)
+    
+    # Create metadata file alongside encrypted file (so provider can see file info)
+    metadata_file_path = contract_dir / f"{file_id}.meta"
+    metadata_info = f"""VaultPeer Encrypted File
+========================
+File ID: {file_id}
+Original Name: {file_data.filename}
+Size: {file_data.size_bytes} bytes
+Type: {file_data.mime_type}
+Encrypted: AES-256-GCM
+Checksum: {file_data.checksum}
+Uploaded: {now}
+========================
+This file is encrypted with client's private key.
+Provider cannot decrypt this file.
+"""
+    with open(metadata_file_path, 'w') as f:
+        f.write(metadata_info)
+    
     file_doc = {
         "id": file_id,
         "contract_id": file_data.contract_id,
+        "provider_id": contract["provider_id"],
         "client_id": current_user["id"],
         "filename": file_data.filename,
         "encrypted_filename": file_data.encrypted_filename,
@@ -408,17 +443,25 @@ async def upload_file(file_data: FileUpload, current_user: dict = Depends(get_cu
         "mime_type": file_data.mime_type,
         "encryption_iv": file_data.encryption_iv,
         "checksum": file_data.checksum,
-        "encrypted_content": file_data.encrypted_content,
+        "storage_path": str(encrypted_file_path),
         "created_at": now,
         "updated_at": now
     }
     await db.files.insert_one(file_doc)
     
-    # Update used storage
+    # Update used storage on contract
     await db.contracts.update_one(
         {"id": file_data.contract_id},
         {"$inc": {"used_gb": size_gb}}
     )
+    
+    # Update provider's listing used storage
+    listing = await db.listings.find_one({"id": contract["listing_id"]})
+    if listing:
+        await db.listings.update_one(
+            {"id": contract["listing_id"]},
+            {"$inc": {"used_gb": size_gb}}
+        )
     
     return FileMetadata(
         id=file_id,
@@ -444,7 +487,7 @@ async def get_files(contract_id: str, current_user: dict = Depends(get_current_u
     
     files = await db.files.find(
         {"contract_id": contract_id},
-        {"_id": 0, "encrypted_content": 0}
+        {"_id": 0, "storage_path": 0}
     ).to_list(1000)
     return [FileMetadata(**f) for f in files]
 
@@ -460,9 +503,19 @@ async def download_file(contract_id: str, file_id: str, current_user: dict = Dep
     if not file:
         raise HTTPException(status_code=404, detail="File not found")
     
+    # Read encrypted content from provider's storage
+    storage_path = file.get("storage_path")
+    if storage_path and Path(storage_path).exists():
+        with open(storage_path, 'rb') as f:
+            encrypted_bytes = f.read()
+        encrypted_content = base64.b64encode(encrypted_bytes).decode('utf-8')
+    else:
+        # Fallback to MongoDB storage for legacy files
+        encrypted_content = file.get("encrypted_content", "")
+    
     return {
         "filename": file["filename"],
-        "encrypted_content": file["encrypted_content"],
+        "encrypted_content": encrypted_content,
         "encryption_iv": file["encryption_iv"],
         "mime_type": file["mime_type"]
     }
@@ -478,6 +531,17 @@ async def delete_file(contract_id: str, file_id: str, current_user: dict = Depen
     file = await db.files.find_one({"id": file_id, "contract_id": contract_id})
     if not file:
         raise HTTPException(status_code=404, detail="File not found")
+    
+    # Delete file from provider's storage
+    storage_path = file.get("storage_path")
+    if storage_path:
+        storage_path = Path(storage_path)
+        if storage_path.exists():
+            storage_path.unlink()
+        # Also delete metadata file
+        meta_path = storage_path.with_suffix('.meta')
+        if meta_path.exists():
+            meta_path.unlink()
     
     # Update used storage
     size_gb = file["size_bytes"] / (1024 ** 3)
@@ -691,6 +755,97 @@ async def get_provider_earnings(current_user: dict = Depends(get_current_user)):
         "transactions": transactions,
         "total_earnings": sum(t["provider_payout"] for t in transactions)
     }
+
+@api_router.get("/provider/storage")
+async def get_provider_storage(current_user: dict = Depends(get_current_user)):
+    """Get provider's storage directory information - what's on their 'hard drive'"""
+    if current_user["role"] not in ["provider", "both"]:
+        raise HTTPException(status_code=403, detail="Only providers can view storage")
+    
+    provider_dir = STORAGE_DIR / current_user["id"]
+    storage_info = {
+        "provider_id": current_user["id"],
+        "storage_path": str(provider_dir),
+        "contracts": [],
+        "total_files": 0,
+        "total_size_bytes": 0
+    }
+    
+    if provider_dir.exists():
+        # Get all files stored by provider
+        files = await db.files.find(
+            {"provider_id": current_user["id"]},
+            {"_id": 0, "client_id": 0}  # Don't expose client info
+        ).to_list(1000)
+        
+        # Group by contract
+        contracts_map = {}
+        for f in files:
+            contract_id = f["contract_id"]
+            if contract_id not in contracts_map:
+                contracts_map[contract_id] = {
+                    "contract_id": contract_id,
+                    "files": [],
+                    "total_size_bytes": 0,
+                    "file_count": 0
+                }
+            contracts_map[contract_id]["files"].append({
+                "file_id": f["id"],
+                "encrypted_filename": f["encrypted_filename"],
+                "size_bytes": f["size_bytes"],
+                "mime_type": f["mime_type"],
+                "checksum": f["checksum"],
+                "created_at": f["created_at"],
+                "storage_path": f.get("storage_path", "")
+            })
+            contracts_map[contract_id]["total_size_bytes"] += f["size_bytes"]
+            contracts_map[contract_id]["file_count"] += 1
+            storage_info["total_size_bytes"] += f["size_bytes"]
+            storage_info["total_files"] += 1
+        
+        storage_info["contracts"] = list(contracts_map.values())
+    
+    return storage_info
+
+@api_router.get("/provider/storage/browse")
+async def browse_provider_storage(current_user: dict = Depends(get_current_user)):
+    """Browse the actual filesystem storage - simulates provider viewing their hard drive"""
+    if current_user["role"] not in ["provider", "both"]:
+        raise HTTPException(status_code=403, detail="Only providers can view storage")
+    
+    provider_dir = STORAGE_DIR / current_user["id"]
+    result = {
+        "storage_root": str(provider_dir),
+        "exists": provider_dir.exists(),
+        "directories": []
+    }
+    
+    if provider_dir.exists():
+        for contract_dir in provider_dir.iterdir():
+            if contract_dir.is_dir():
+                dir_info = {
+                    "contract_id": contract_dir.name,
+                    "path": str(contract_dir),
+                    "files": []
+                }
+                for file_path in contract_dir.iterdir():
+                    if file_path.suffix == '.enc':
+                        dir_info["files"].append({
+                            "name": file_path.name,
+                            "size_bytes": file_path.stat().st_size,
+                            "type": "encrypted",
+                            "path": str(file_path)
+                        })
+                    elif file_path.suffix == '.meta':
+                        dir_info["files"].append({
+                            "name": file_path.name,
+                            "size_bytes": file_path.stat().st_size,
+                            "type": "metadata",
+                            "path": str(file_path)
+                        })
+                result["directories"].append(dir_info)
+    
+    return result
 
 # ==================== CLIENT DASHBOARD ROUTES ====================
 

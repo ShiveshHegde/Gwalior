@@ -14,6 +14,7 @@ import MyStorage from './pages/MyStorage';
 import CreateListing from './pages/CreateListing';
 import ProviderListings from './pages/ProviderListings';
 import ProviderEarnings from './pages/ProviderEarnings';
+import ProviderStorage from './pages/ProviderStorage';
 
 // Protected Route Component
 const ProtectedRoute = ({ children }) => {
@@ -91,6 +92,12 @@ const AppRoutes = () => {
       <Route path="/provider/listings" element={
         <ProtectedRoute>
           <ProviderListings />
+        </ProtectedRoute>
+      } />
+      
+      <Route path="/provider/storage" element={
+        <ProtectedRoute>
+          <ProviderStorage />
         </ProtectedRoute>
       } />
       

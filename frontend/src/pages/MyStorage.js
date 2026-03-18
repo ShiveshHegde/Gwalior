@@ -3,12 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { 
   Lock, HardDrive, LogOut, Settings, BarChart3, FolderOpen,
-  ChevronRight, Shield
+  ChevronRight, Shield, CreditCard
 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Progress } from '../components/ui/progress';
 import { useAuth } from '../context/AuthContext';
-import { contractsAPI, clientAPI } from '../utils/api';
+import { contractsAPI, clientAPI, paymentsAPI } from '../utils/api';
 import { toast } from 'sonner';
 
 const MyStorage = () => {
@@ -177,26 +177,21 @@ const MyStorage = () => {
                 </h2>
                 <div className="space-y-4">
                   {pendingContracts.map((contract) => (
-                    <div 
+                    <PendingContractCard 
                       key={contract.id} 
-                      className="solid-card rounded-xl p-5 border-yellow-500/30"
-                      data-testid={`pending-contract-${contract.id}`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-4">
-                          <div className="w-12 h-12 rounded-lg bg-yellow-500/10 flex items-center justify-center">
-                            <HardDrive className="w-6 h-6 text-yellow-500" />
-                          </div>
-                          <div>
-                            <p className="font-cabinet font-bold text-white">{contract.provider_name}</p>
-                            <p className="text-zinc-400 text-sm">{contract.allocated_gb} GB allocated</p>
-                          </div>
-                        </div>
-                        <Button className="bg-yellow-500 text-black font-bold">
-                          Complete Payment
-                        </Button>
-                      </div>
-                    </div>
+                      contract={contract}
+                      onCompletePayment={async () => {
+                        try {
+                          const { checkout_url } = await paymentsAPI.createCheckout({
+                            contract_id: contract.id,
+                            origin_url: window.location.origin
+                          });
+                          window.location.href = checkout_url;
+                        } catch (error) {
+                          toast.error('Failed to initiate payment');
+                        }
+                      }}
+                    />
                   ))}
                 </div>
               </div>
@@ -303,6 +298,49 @@ const ContractCard = ({ contract, onClick }) => {
           Manage Files <ChevronRight className="w-4 h-4" />
         </span>
       </div>
+    </div>
+  );
+};
+
+const PendingContractCard = ({ contract, onCompletePayment }) => {
+  const [processing, setProcessing] = useState(false);
+
+  const handleClick = async () => {
+    setProcessing(true);
+    try {
+      await onCompletePayment();
+    } catch (e) {
+      setProcessing(false);
+    }
+  };
+
+  return (
+    <div 
+      className="solid-card rounded-xl p-5 border-yellow-500/30"
+      data-testid={`pending-contract-${contract.id}`}
+    >
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-lg bg-yellow-500/10 flex items-center justify-center">
+            <HardDrive className="w-6 h-6 text-yellow-500" />
+          </div>
+          <div>
+            <p className="font-cabinet font-bold text-white">{contract.provider_name}</p>
+            <p className="text-zinc-400 text-sm">{contract.allocated_gb} GB allocated • ${contract.monthly_cost.toFixed(2)}/mo</p>
+          </div>
+        </div>
+        <Button 
+          className="bg-yellow-500 text-black font-bold hover:bg-yellow-400"
+          onClick={handleClick}
+          disabled={processing}
+        >
+          <CreditCard className="w-4 h-4 mr-2" />
+          {processing ? 'Redirecting...' : 'Complete Payment'}
+        </Button>
+      </div>
+      <p className="text-xs text-yellow-500/70 mt-3">
+        Payment pending. Complete checkout to activate your storage.
+      </p>
     </div>
   );
 };
