@@ -131,12 +131,14 @@ export const providerAPI = {
     const response = await apiClient.get('/provider/earnings');
     return response.data;
   },
-  getStorage: async () => {
-    const response = await apiClient.get('/provider/storage');
+  getStorageSummary: async () => {
+    // Secure endpoint: returns only aggregated metrics, no client/file data
+    const response = await apiClient.get('/provider/storage-summary');
     return response.data;
   },
-  browseStorage: async () => {
-    const response = await apiClient.get('/provider/storage/browse');
+  getAllocations: async () => {
+    // Secure endpoint: returns allocation statistics without client details
+    const response = await apiClient.get('/provider/allocations');
     return response.data;
   },
 };

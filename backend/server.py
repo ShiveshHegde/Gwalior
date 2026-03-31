@@ -14,6 +14,7 @@ import jwt
 import bcrypt
 import base64
 from emergentintegrations.payments.stripe.checkout import StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest
+from storage_manager import StorageManager
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -32,9 +33,12 @@ JWT_EXPIRATION_HOURS = 24
 STRIPE_API_KEY = os.environ.get('STRIPE_API_KEY', 'sk_test_emergent')
 PLATFORM_COMMISSION = 0.15  # 15% platform fee
 
-# Storage Config - Provider's local storage directory
+# Storage Config - Provider's local storage directory (for backward compatibility)
 STORAGE_DIR = Path("/app/storage")
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+
+# Initialize filesystem-level storage manager
+STORAGE_MANAGER = StorageManager(base_storage_path="/storage")
 
 # Create the main app
 app = FastAPI(title="VaultPeer API", description="Decentralized Encrypted Storage Marketplace")
@@ -146,6 +150,33 @@ class PaymentTransactionResponse(BaseModel):
     status: str
     session_id: str
     created_at: str
+
+class StorageAllocationRequest(BaseModel):
+    """Request to allocate storage for a client"""
+    contract_id: str
+    client_id: str
+    allocated_gb: float = Field(ge=1)
+
+class StorageAllocationResponse(BaseModel):
+    """Response from storage allocation"""
+    model_config = ConfigDict(extra="ignore")
+    contract_id: str
+    client_id: str
+    provider_id: str
+    storage_path: str
+    size_gb: float
+    allocated_at: str
+    status: str
+
+class ProviderStorageSummary(BaseModel):
+    """Provider's storage summary (no client data revealed)"""
+    provider_id: str
+    total_capacity_gb: float
+    allocated_gb: float
+    available_gb: float
+    utilization_percentage: float
+    allocation_count: int
+    timestamp: str
 
 # ==================== AUTH HELPERS ====================
 
@@ -402,19 +433,31 @@ async def upload_file(file_data: FileUpload, current_user: dict = Depends(get_cu
     file_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
     
-    # Create provider storage directory structure
-    # /app/storage/{provider_id}/{contract_id}/
-    provider_dir = STORAGE_DIR / contract["provider_id"]
-    contract_dir = provider_dir / contract["id"]
+    # Get client's allocated storage path (created at contract activation)
+    storage_path = contract.get("storage_path")
+    if not storage_path:
+        raise HTTPException(status_code=400, detail="Storage not allocated. Please wait for allocation to complete.")
+    
+    # Validate path (security check - prevents directory traversal)
+    is_valid, validated_path = STORAGE_MANAGER.is_path_valid_for_client(
+        storage_path,
+        contract["provider_id"],
+        contract["id"],
+        current_user["id"]
+    )
+    if not is_valid:
+        raise HTTPException(status_code=403, detail="Invalid storage path")
+    
+    contract_dir = Path(storage_path)
     contract_dir.mkdir(parents=True, exist_ok=True)
     
-    # Save encrypted file to provider's storage
+    # Save encrypted file to client's isolated storage
     encrypted_file_path = contract_dir / f"{file_id}.enc"
     encrypted_bytes = base64.b64decode(file_data.encrypted_content)
     with open(encrypted_file_path, 'wb') as f:
         f.write(encrypted_bytes)
     
-    # Create metadata file alongside encrypted file (so provider can see file info)
+    # Create metadata file alongside encrypted file
     metadata_file_path = contract_dir / f"{file_id}.meta"
     metadata_info = f"""VaultPeer Encrypted File
 ========================
@@ -635,12 +678,40 @@ async def get_payment_status(session_id: str, request: Request, current_user: di
         }}
     )
     
-    # If payment successful, activate contract
+    # If payment successful, activate contract and allocate storage
     if checkout_status.payment_status == "paid" and transaction["payment_status"] != "paid":
+        contract = await db.contracts.find_one({"id": transaction["contract_id"]})
+        
+        # Allocate storage at filesystem level
+        allocation_info = STORAGE_MANAGER.allocate_client_storage(
+            client_id=transaction["client_id"],
+            provider_id=transaction["provider_id"],
+            contract_id=transaction["contract_id"],
+            size_gb=contract["allocated_gb"]
+        )
+        
+        # Update contract with storage path
         await db.contracts.update_one(
             {"id": transaction["contract_id"]},
-            {"$set": {"status": "active"}}
+            {"$set": {
+                "status": "active",
+                "storage_path": allocation_info["storage_path"],
+                "storage_allocated_at": datetime.now(timezone.utc).isoformat()
+            }}
         )
+        
+        # Store allocation record
+        allocation_doc = {
+            "id": str(uuid.uuid4()),
+            "contract_id": transaction["contract_id"],
+            "provider_id": transaction["provider_id"],
+            "client_id": transaction["client_id"],
+            "allocated_gb": contract["allocated_gb"],
+            "storage_path": allocation_info["storage_path"],
+            "status": "active",
+            "created_at": datetime.now(timezone.utc).isoformat()
+        }
+        await db.storage_allocations.insert_one(allocation_doc)
         
         # Update provider earnings
         await db.users.update_one(
@@ -683,10 +754,38 @@ async def stripe_webhook(request: Request):
                     {"$set": {"status": "complete", "payment_status": "paid"}}
                 )
                 
+                contract = await db.contracts.find_one({"id": transaction["contract_id"]})
+                
+                # Allocate storage at filesystem level
+                allocation_info = STORAGE_MANAGER.allocate_client_storage(
+                    client_id=transaction["client_id"],
+                    provider_id=transaction["provider_id"],
+                    contract_id=transaction["contract_id"],
+                    size_gb=contract["allocated_gb"]
+                )
+                
+                # Update contract with storage path
                 await db.contracts.update_one(
                     {"id": transaction["contract_id"]},
-                    {"$set": {"status": "active"}}
+                    {"$set": {
+                        "status": "active",
+                        "storage_path": allocation_info["storage_path"],
+                        "storage_allocated_at": datetime.now(timezone.utc).isoformat()
+                    }}
                 )
+                
+                # Store allocation record
+                allocation_doc = {
+                    "id": str(uuid.uuid4()),
+                    "contract_id": transaction["contract_id"],
+                    "provider_id": transaction["provider_id"],
+                    "client_id": transaction["client_id"],
+                    "allocated_gb": contract["allocated_gb"],
+                    "storage_path": allocation_info["storage_path"],
+                    "status": "active",
+                    "created_at": datetime.now(timezone.utc).isoformat()
+                }
+                await db.storage_allocations.insert_one(allocation_doc)
                 
                 await db.users.update_one(
                     {"id": transaction["provider_id"]},
@@ -756,96 +855,60 @@ async def get_provider_earnings(current_user: dict = Depends(get_current_user)):
         "total_earnings": sum(t["provider_payout"] for t in transactions)
     }
 
-@api_router.get("/provider/storage")
-async def get_provider_storage(current_user: dict = Depends(get_current_user)):
-    """Get provider's storage directory information - what's on their 'hard drive'"""
+@api_router.get("/provider/storage-summary", response_model=ProviderStorageSummary)
+async def get_provider_storage_summary(current_user: dict = Depends(get_current_user)):
+    """
+    Get provider's storage summary - aggregated metrics only.
+    NO client names, no file paths, no contract details revealed.
+    This is filesystem-level: shows what storage is allocated vs. available.
+    """
     if current_user["role"] not in ["provider", "both"]:
         raise HTTPException(status_code=403, detail="Only providers can view storage")
     
-    provider_dir = STORAGE_DIR / current_user["id"]
-    storage_info = {
-        "provider_id": current_user["id"],
-        "storage_path": str(provider_dir),
-        "contracts": [],
-        "total_files": 0,
-        "total_size_bytes": 0
-    }
+    # Get provider's listing to know total capacity
+    listings = await db.listings.find(
+        {"provider_id": current_user["id"]},
+        {"_id": 0}
+    ).to_list(100)
     
-    if provider_dir.exists():
-        # Get all files stored by provider
-        files = await db.files.find(
-            {"provider_id": current_user["id"]},
-            {"_id": 0, "client_id": 0}  # Don't expose client info
-        ).to_list(1000)
-        
-        # Group by contract
-        contracts_map = {}
-        for f in files:
-            contract_id = f["contract_id"]
-            if contract_id not in contracts_map:
-                contracts_map[contract_id] = {
-                    "contract_id": contract_id,
-                    "files": [],
-                    "total_size_bytes": 0,
-                    "file_count": 0
-                }
-            contracts_map[contract_id]["files"].append({
-                "file_id": f["id"],
-                "encrypted_filename": f["encrypted_filename"],
-                "size_bytes": f["size_bytes"],
-                "mime_type": f["mime_type"],
-                "checksum": f["checksum"],
-                "created_at": f["created_at"],
-                "storage_path": f.get("storage_path", "")
-            })
-            contracts_map[contract_id]["total_size_bytes"] += f["size_bytes"]
-            contracts_map[contract_id]["file_count"] += 1
-            storage_info["total_size_bytes"] += f["size_bytes"]
-            storage_info["total_files"] += 1
-        
-        storage_info["contracts"] = list(contracts_map.values())
+    total_capacity_gb = sum(l["total_gb"] for l in listings)
     
-    return storage_info
+    # Get allocated storage from active contracts
+    contracts = await db.contracts.find(
+        {"provider_id": current_user["id"], "status": "active"},
+        {"_id": 0}
+    ).to_list(100)
+    
+    allocated_gb = sum(c["allocated_gb"] for c in contracts)
+    allocation_count = len(contracts)
+    
+    return ProviderStorageSummary(
+        provider_id=current_user["id"],
+        total_capacity_gb=total_capacity_gb,
+        allocated_gb=allocated_gb,
+        available_gb=max(0, total_capacity_gb - allocated_gb),
+        utilization_percentage=(allocated_gb / total_capacity_gb * 100) if total_capacity_gb > 0 else 0,
+        allocation_count=allocation_count,
+        timestamp=datetime.now(timezone.utc).isoformat()
+    )
 
-@api_router.get("/provider/storage/browse")
-async def browse_provider_storage(current_user: dict = Depends(get_current_user)):
-    """Browse the actual filesystem storage - simulates provider viewing their hard drive"""
+@api_router.get("/provider/allocations")
+async def get_provider_allocations(current_user: dict = Depends(get_current_user)):
+    """
+    Get list of allocated contracts for provider.
+    Returns aggregated allocation info without client data or file details.
+    """
     if current_user["role"] not in ["provider", "both"]:
-        raise HTTPException(status_code=403, detail="Only providers can view storage")
+        raise HTTPException(status_code=403, detail="Only providers can view allocations")
     
-    provider_dir = STORAGE_DIR / current_user["id"]
-    result = {
-        "storage_root": str(provider_dir),
-        "exists": provider_dir.exists(),
-        "directories": []
+    allocations = STORAGE_MANAGER.get_allocated_contracts_for_provider(current_user["id"])
+    
+    return {
+        "provider_id": current_user["id"],
+        "allocations": allocations,
+        "total_allocations": len(allocations),
+        "timestamp": datetime.now(timezone.utc).isoformat()
     }
-    
-    if provider_dir.exists():
-        for contract_dir in provider_dir.iterdir():
-            if contract_dir.is_dir():
-                dir_info = {
-                    "contract_id": contract_dir.name,
-                    "path": str(contract_dir),
-                    "files": []
-                }
-                for file_path in contract_dir.iterdir():
-                    if file_path.suffix == '.enc':
-                        dir_info["files"].append({
-                            "name": file_path.name,
-                            "size_bytes": file_path.stat().st_size,
-                            "type": "encrypted",
-                            "path": str(file_path)
-                        })
-                    elif file_path.suffix == '.meta':
-                        dir_info["files"].append({
-                            "name": file_path.name,
-                            "size_bytes": file_path.stat().st_size,
-                            "type": "metadata",
-                            "path": str(file_path)
-                        })
-                result["directories"].append(dir_info)
-    
-    return result
 
 # ==================== CLIENT DASHBOARD ROUTES ====================
 
